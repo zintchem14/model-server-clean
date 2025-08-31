@@ -1,24 +1,43 @@
 from flask import Flask, request, jsonify
 import torch
+import os
+import requests
 
 app = Flask(__name__)
 
-# Chemin du modèle (si présent)
+# Chemin du modèle
 MODEL_PATH = "models/model.pt"
+MODEL_URL = "https://drive.google.com/uc?export=download&id=12uD6Qr9SLoMCUq4Apo00ZIMwnBDy9Khl"
 
+# Crée le dossier models si nécessaire
+os.makedirs("models", exist_ok=True)
+
+# Fonction pour télécharger le modèle depuis Google Drive
+def download_model():
+    if os.path.exists(MODEL_PATH):
+        print("✅ Modèle déjà présent")
+        return
+    print("⬇️ Téléchargement du modèle depuis Google Drive...")
+    response = requests.get(MODEL_URL, stream=True)
+    with open(MODEL_PATH, "wb") as f:
+        for chunk in response.iter_content(chunk_size=1024):
+            if chunk:
+                f.write(chunk)
+    print("✅ Modèle téléchargé avec succès")
+
+# Télécharger le modèle si absent
+download_model()
+
+# Charger le modèle TorchScript
 model = None
-if torch.cuda.is_available():
-    device = torch.device("cuda")
-else:
-    device = torch.device("cpu")
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 try:
-    # Essayer de charger le modèle s'il existe
     model = torch.jit.load(MODEL_PATH, map_location=device)
     model.eval()
     print("✅ Modèle chargé avec succès")
-except Exception:
-    print("⚠️ Aucun modèle trouvé, API en mode DEMO")
+except Exception as e:
+    print(f"⚠️ Impossible de charger le modèle: {e}")
     model = None
 
 @app.route("/")
@@ -28,12 +47,10 @@ def home():
 @app.route("/predict", methods=["POST"])
 def predict():
     if model is None:
-        # Mode démo → retourne un résultat factice
         data = request.get_json(force=True)
         x = data.get("input", [])
-        return jsonify({"prediction": [len(x)]})  # renvoie juste la taille de l'entrée
+        return jsonify({"prediction": [len(x)]})  # Mode démo
     
-    # Mode production → utilise le vrai modèle
     data = request.get_json(force=True)
     try:
         x = torch.tensor(data["input"]).to(device)
